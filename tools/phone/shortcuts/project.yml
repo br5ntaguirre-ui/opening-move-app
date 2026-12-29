@@ -1,0 +1,13 @@
+# UI test that works Apple's own Shortcuts app in the simulator
+name: ShortcutsCheck
+options: { deploymentTarget: { iOS: "17.0" } }
+targets:
+  ShortcutsCheck:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ShortcutsCheck.swift]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.openingmove.check, GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TEST_TARGET_NAME: "", CODE_SIGNING_ALLOWED: "NO" } }
+schemes:
+  ShortcutsCheck:
+    build: { targets: { ShortcutsCheck: [test] } }
+    test: { targets: [ShortcutsCheck] }

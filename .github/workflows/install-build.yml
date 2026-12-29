@@ -1,0 +1,44 @@
+name: Build for our iPhones
+# Started by hand from the Actions tab. Makes a signed app for the iPhones registered in the Apple account.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  signed:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+      ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the secrets are there
+        env:
+          KEY: ${{ secrets.APPLE_KEY_P8 }}
+          ZIP: ${{ secrets.DOWNLOAD_PASSWORD }}
+        run: |
+          for v in KEY_ID ISSUER TEAM KEY ZIP; do [ -n "${!v}" ] || { echo "::error::A secret is missing ($v). See ios/README.md"; exit 1; }; done
+          umask 077; printf '%s' "$KEY" > "$RUNNER_TEMP/key.p8"
+      - uses: actions/checkout@v4
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcodegen
+        working-directory: ios
+      - name: Sign with a development profile
+        working-directory: ios
+        run: |
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild archive -project OpeningMove.xcodeproj -scheme OpeningMove -destination 'generic/platform=iOS' \
+            -archivePath build/app.xcarchive DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" -quiet "${AUTH[@]}"
+          plutil -create xml1 build/export.plist
+          plutil -insert method -string debugging build/export.plist
+          plutil -insert teamID -string "$TEAM" build/export.plist
+          xcodebuild -exportArchive -archivePath build/app.xcarchive -exportPath build/out -exportOptionsPlist build/export.plist "${AUTH[@]}"
+      # The app file lists the ids of our iPhones, and downloads from a public repository are open to others.
+      - name: Lock the download with a password
+        env:
+          ZIP: ${{ secrets.DOWNLOAD_PASSWORD }}
+        run: cd ios/build/out && zip -q -P "$ZIP" "$RUNNER_TEMP/OpeningMove.zip" OpeningMove.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: OpeningMove, path: "${{ runner.temp }}/OpeningMove.zip", retention-days: 7 }
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"

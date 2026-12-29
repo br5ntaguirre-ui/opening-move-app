@@ -1,0 +1,54 @@
+name: iPhone 14 test
+# Plays the free version in Safari on a simulated iPhone 14. By hand only: Mac minutes are limited while the repository is private.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-check]
+permissions:
+  contents: read
+jobs:
+  duel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two browsers duel over the real public servers
+        run: |
+          (cd web && python3 -m http.server 8123 >/dev/null 2>&1 &)
+          chromedriver --port=9515 >/dev/null & sleep 2
+          for i in 1 2 3 4; do node tools/phone/play.mjs http://localhost:8123/ phone=http://localhost:9515 chrome=http://localhost:9515 only=live out=shots || BAD=1; done; exit ${BAD:-0}
+      - name: Do the public servers answer?
+        if: always()
+        run: npm i --no-save --prefix tools/phone mqtt@5.18.1 >/dev/null && node tools/phone/servers.mjs 10
+  phone:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start an iPhone 14
+        run: bash tools/phone/boot.sh
+      - name: Play everything in Safari
+        run: |
+          sudo safaridriver --enable
+          safaridriver -p 9600 & chromedriver --port=9515 >/dev/null & sleep 3
+          node tools/phone/play.mjs http://localhost:8123/ phone=http://localhost:9600 chrome=http://localhost:9515 udid="$ID" out=shots
+      - name: See it in everyday Safari, and hand a win to Shortcuts
+        if: always()
+        run: |
+          pkill safaridriver || true; mkdir -p shots; snap() { sleep "$2"; xcrun simctl io "$ID" screenshot "shots/real-$1.png"; }
+          xcrun simctl openurl "$ID" "http://localhost:8123/#door"; snap safari 12
+          xcrun simctl openurl "$ID" "shortcuts://run-shortcut?name=Chess%20pass&input=text&text=202001020000%20https%3A%2F%2Fwww.instagram.com%2F" || true; snap handoff 8
+      - if: always()
+        run: bash tools/phone/pictures.sh
+  shortcuts:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start an iPhone 14
+        run: WANT=26-2 bash tools/phone/boot.sh
+      - name: Work the Shortcuts app
+        run: |
+          cd tools/phone/shortcuts; which xcodegen >/dev/null || brew install -q xcodegen >/dev/null; xcodegen -q
+          xcodebuild test -project ShortcutsCheck.xcodeproj -scheme ShortcutsCheck -destination "id=$ID" 2>&1 | grep -E '^(DUMP|IMG|NOTE|  \|)|error:|Test Case|failed'
