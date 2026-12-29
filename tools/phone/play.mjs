@@ -36,7 +36,7 @@ async function open(driver, caps, name) {
     go: async (hash = "") => { await call("POST", `${at}/url`, { url: "about:blank" }); await call("POST", `${at}/url`, { url: page + hash }) },
 // a real finger tap, not WebDriver's own click, which Safari on the iPhone simulator does not pass on to the page
     tap: async css => {
-      await until(`document.querySelector(${JSON.stringify(css)})`)
+      await until(`document.querySelector(${JSON.stringify(css)})&&!document.getElementById('view').getAnimations().length`)   // screens slide in
       const [x, y] = await js("const e=document.querySelector(arguments[0]);let r=e.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight){e.scrollIntoView({block:'center'});r=e.getBoundingClientRect()}return [r.x+r.width/2,r.y+r.height/2]", css)
       await touch(to(x, y), { type: "pointerDown", button: 0 }, { type: "pause", duration: 50 }, { type: "pointerUp", button: 0 }); await wait(120)
     },
@@ -46,6 +46,7 @@ async function open(driver, caps, name) {
     touch, to,
     shot: async n => { writeFileSync(`${out}/${name}-${n}.png`, Buffer.from(await call("GET", `${at}/screenshot`), "base64")) },
     square: async (sq, side) => {
+      await until("!document.getElementById('view').getAnimations().length")
       const [x, y, w] = await js("const r=document.querySelector('.field').getBoundingClientRect();return [r.x,r.y,r.width]"), f = "abcdefgh".indexOf(sq[0]), r = sq[1] - 1, z = w / 8
       await touch(to(x + (side === "w" ? f + .5 : 7.5 - f) * z, y + (side === "w" ? 7.5 - r : r + .5) * z), { type: "pointerDown", button: 0 }, { type: "pause", duration: 30 }, { type: "pointerUp", button: 0 })
     },
@@ -71,7 +72,7 @@ const board = async (b, title) => b.until(`document.querySelector(".bar h2")?.te
 
 const tests = {
   async setup(b) {
-    await b.go("#door"); await b.js("localStorage.clear()"); await b.go("#door"); await b.until("document.querySelector('#next')")
+    await b.go("#door=YouTube"); await b.js("localStorage.clear()"); await b.go("#door=YouTube"); await b.until("document.querySelector('#next')")
     check(await b.js("return document.fonts.ready.then(()=>document.fonts.check('700 20px \"Zilla Slab\"'))"), "headings font loaded")
     await b.fits("setup1"); await b.tap("#custom"); await b.type("#custom", "Pinterest"); console.log("      typed:", await b.js("return document.querySelector('#custom').value")); await b.tap(".add button"); await wait(300)
     check(/Pinterest/.test(await b.text("#view")), "own app added"); await b.tap("#next")
@@ -81,7 +82,7 @@ const tests = {
     await b.tap("#done"); await b.fits("home"); await b.tap("#settings"); await b.fits("settings"); await b.tap("#done")
   },
   async puzzles(b, wrong = 0) {
-    await b.go(); await setUp(b, { range: wrong ? 1 : 0 }); await b.go("#door"); await b.until("document.querySelector('.shield')"); if (!wrong) await b.fits("door")
+    await b.go(); await setUp(b, { range: wrong ? 1 : 0 }); await b.go("#door=YouTube"); await b.until("document.querySelector('.shield')"); if (!wrong) await b.fits("door")
     await b.tap("[data-game=puzzles]"); await board(b, "Puzzle 1")
     const ids = (await b.state()).seen.slice(-3)
     for (let n = 0; n < 3; n++) {
@@ -97,11 +98,11 @@ const tests = {
     const s = await b.state(), href = await b.js("return document.querySelector('a.go').href")
     check(s.tickets === 2 && s.played === 1, "3 clean puzzles open the apps and earn a ticket")
     check(/^shortcuts:\/\/run-shortcut\?name=Chess%20pass&input=text&text=\d{12}%20https/.test(href), "pass link " + href)
-    await b.go("#door"); await b.until("document.querySelector('#left')"); check(/Still open/.test(await b.text("h1")), "coming back while open says Still open")
+    await b.go("#door=YouTube"); await b.until("document.querySelector('#left')"); check(/still open/.test(await b.text("h1")), "coming back while open says so")
   },
   lives: b => tests.puzzles(b, 3),
   async sharpshooter(b) {
-    await b.go(); await setUp(b); await b.go("#door"); await b.tap("[data-game=accuracy]"); await board(b, "Sharpshooter")
+    await b.go(); await setUp(b); await b.go("#door=YouTube"); await b.tap("[data-game=accuracy]"); await board(b, "Sharpshooter")
     const dealt = (await b.state()).seen.slice(-7)
     for (let n = 0; n < 7; n++) {
       await b.until("document.querySelector('#left')||document.querySelector('.bar h2')?.textContent.includes(arguments[0])", 15000, `${n + 1} of`)
@@ -113,15 +114,15 @@ const tests = {
     await b.until("document.querySelector('#left')"); check(true, "Sharpshooter: " + (await b.text("#view")).match(/\d+ points[^.]*\./)[0])
   },
   async passes(b) {
-    await b.go(); await setUp(b); await b.go("#door"); await b.tap("#ticket"); await b.until("document.querySelector('#left')"); check((await b.state()).tickets === 0, "ticket opens and is spent")
-    await b.go(); await setUp(b); await b.go("#door"); await b.until("document.querySelector('#mercy')")
+    await b.go(); await setUp(b); await b.go("#door=YouTube"); await b.tap("#ticket"); await b.until("document.querySelector('#left')"); check((await b.state()).tickets === 0, "ticket opens and is spent")
+    await b.go(); await setUp(b); await b.go("#door=YouTube"); await b.until("document.querySelector('#mercy')"); await wait(800)   // let the screen settle
     const [x, y] = await b.js("const r=document.querySelector('#mercy').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]")
     const hold = ms => b.touch(b.to(x, y), { type: "pointerDown", button: 0 }, { type: "pause", duration: ms }, { type: "pointerUp", button: 0 })
     await hold(300); await wait(300); check(!(await b.state()).mercyUntil, "a short tap does not use the mercy pass")
     await hold(1900); await b.until("document.querySelector('#left')"); check(/^(60:00|59:5\d)/.test(await b.text("#left")), "holding uses mercy: " + await b.text("#left")); await b.shot("mercy")
   },
   async bot(b) {
-    await b.go(); await setUp(b, { range: 0 }); await b.go("#door"); await b.tap("[data-game=bullet]"); await wait(300); await b.fits("lobby"); await b.tap("#bot"); await b.until("document.querySelector('.clock')")
+    await b.go(); await setUp(b, { range: 0 }); await b.go("#door=YouTube"); await b.tap("[data-game=bullet]"); await wait(300); await b.fits("lobby"); await b.tap("#bot"); await b.until("document.querySelector('.clock')")
     const side = await b.js("return [...document.querySelectorAll('.clock')].at(-1).dataset.side"), clock = () => b.js("return [...document.querySelectorAll('.clock')].map(c=>c.querySelector('b').textContent).join(' ')")
     await b.until("[...document.querySelectorAll('.clock')].at(-1).classList.contains('run')", 8000); await b.move(side === "w" ? "e2e4" : "e7e5", side)
     await b.until("![...document.querySelectorAll('.clock')].at(-1).classList.contains('run')", 4000).catch(() => {}); await b.until("[...document.querySelectorAll('.clock')].at(-1).classList.contains('run')", 8000); await b.fits("bot")
@@ -134,14 +135,16 @@ const tests = {
     const side = b => b.js("return [...document.querySelectorAll('.clock')].at(-1).dataset.side"), mine = b => b.until("[...document.querySelectorAll('.clock')].at(-1).classList.contains('run')", 10000)
     await lobby(a); const t0 = Date.now(); await wait(1500); await lobby(c)
     const reach = async when => { for (const b of [a, c]) console.log(`      ${b.name} ${when} reaches`, await b.js("return import('./room.js').then(m=>m.room.servers().join(', ')+' and sees '+(m.room.peers().length-1))").catch(e => e.message)) }
-    try { await Promise.all([a, c].map(b => b.until("document.querySelector('.clock')", 40000))) } catch (e) { await reach("(not matched)"); throw e }
+    try { await Promise.all([a, c].map(b => b.until("document.querySelector('.clock')", 40000))); await wait(700) } catch (e) { await reach("(not matched)"); throw e }
     await reach("(matched)"); check(/Live duel/.test(await a.text(".bar h2")), `matched over the public servers in ${Date.now() - t0} ms`)
     const w = await side(a) === "w" ? a : c, k = w === a ? c : a; check(await side(k) === "b", "one White, one Black")
     const lag = []
     for (const [b, m, s] of [[w, "f2f3", "w"], [k, "e7e5", "b"], [w, "g2g4", "w"], [k, "d8h4", "b"]]) { await mine(b); await wait(200); await b.move(m, s); const t = Date.now(); if (m !== "d8h4") { await mine(b === w ? k : w); lag.push(Date.now() - t) } }
-    await a.shot("live"); await k.until("document.querySelector('#left')"); await w.until("document.querySelector('#cheat')")
+    // a duel link doesn't say which app it is for, so the winner is asked
+    const enter = async b => { await b.tap("#grid [data-app=youtube]"); await b.until("document.querySelector('#left')") }
+    await a.shot("live"); await enter(k); await w.until("document.querySelector('#cheat')")
     check(true, `${k.name} mates, ${w.name} loses; a move takes about ${lag.join(", ")} ms to show on the other side`); await w.shot("live-lost")
-    await w.tap("#again"); await lobby(k); await Promise.all([a, c].map(b => b.until("document.querySelector('.clock')", 40000))); await c.tap("#quit"); await a.until("document.querySelector('#left')"); check(true, "rematch, and a resignation gives the other player the win")
+    await w.tap("#again"); await lobby(k); await Promise.all([a, c].map(b => b.until("document.querySelector('.clock')", 40000))); await c.tap("#quit"); await enter(a); check(true, "rematch, and a resignation gives the other player the win")
   },
 }
 

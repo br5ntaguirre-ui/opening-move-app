@@ -44,14 +44,14 @@ const KEY = "opening-move-v1"
 const fresh = () => ({
   ready: false, step: 0, picked: ["instagram", "youtube", "tiktok"], custom: [], range: 1, game: "ask",
   minutes: 15, target: 500, tickets: 1, mercyAt: 0, mercyUntil: 0, open: {}, seen: [],
-  played: 0, walked: 0, broken: 0, wired: false,   // wired: Shortcuts has opened the door at least once
+  handed: false, played: 0, walked: 0, broken: 0, wired: false,   // wired: Shortcuts has opened the door at least once; handed: the iPhone holds the current pass
 })
 let S = fresh()
 const load = () => { try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || "{}") } } catch {} }
 load()
 // Shortcuts can open a new Safari tab at every knock. All tabs share one record, so an old tab must not write back stale tickets.
 addEventListener("storage", e => { if (e.key === KEY) load() })
-addEventListener("visibilitychange", () => { if (!document.hidden) { load(); if (S.ready && document.getElementById("settings")) home() } })
+addEventListener("visibilitychange", () => { if (!document.hidden) { load(); if (S.ready && document.getElementById("settings")) home("none") } })
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch {} }
 
 // ---- small helpers -------------------------------------------------------------
@@ -62,6 +62,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 const piece = (id, attrs = "") => `<svg viewBox="0 0 40 40" aria-hidden="true" ${attrs}><use href="#${id}"/></svg>`
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }
 const apps = () => [...APPS, ...S.custom]
+// The app someone tapped, from the name Shortcuts passes along. An app that isn't on the list still gets through by name.
+const named = name => apps().find(a => a.name.toLowerCase() === name.toLowerCase()) || { id: "n-" + name.toLowerCase(), name, color: "#4b4bb0", url: "" }
+// Its icon under a checkered lid. The squares close it at the door and flip away on a win.
+const tile = (a, state) => `<div class="tile ${state}"><b style="background:${esc(a.color)}">${esc(a.name[0].toUpperCase())}</b>${Array.from({ length: 16 }, (_, i) => `<i style="--n:${(i % 4) + (i >> 2)}"></i>`).join("")}</div>`
+const CONFETTI = `<div class="confetti">${Array.from({ length: 22 }, (_, i) => `<i style="--x:${Math.round(Math.cos(i * 2.4) * (70 + i * 5))}px;--y:${Math.round(Math.sin(i * 2.4) * (60 + i * 4) - 50)}px;--r:${i * 67}deg;--n:${i % 5}"></i>`).join("")}</div>`
 const inline = a => a.id === DOOR.id ? "your app" : a.name   // for the middle of a sentence
 const blocked = () => apps().filter(a => S.picked.includes(a.id))
 const openLeft = id => Math.max(S.open[id] || 0, S.mercyUntil) - Date.now()
@@ -70,16 +75,37 @@ const icon = (a, cls = "", extra = "", note = "") =>
   `<button class="app ${cls}" data-app="${esc(a.id)}" ${extra}><b style="background:${esc(a.color)}">${esc(a.name[0].toUpperCase())}</b><span>${esc(a.name)}</span>${note}</button>`
 
 let cleanups = [], turn = 0            // turn changes with every screen, so late timers can tell they are stale
-function show(html, cls = "") {
+const phone = document.getElementById("phone")
+const calm = matchMedia("(prefers-reduced-motion:reduce)")
+// How the old screen leaves and the new one arrives. "none" is for redrawing the same screen.
+const MOVES = {
+  fwd: ["translateX(-24%)", "translateX(56%)"],
+  back: ["translateX(56%)", "translateX(-24%)"],
+  up: ["scale(.93)", "translateY(34%)"],
+  down: ["translateY(34%)", "scale(.93)"],
+}
+function show(html, cls = "", move = "fwd") {
   cleanups.splice(0).forEach(f => f())
   turn++
-  view.className = cls
+  phone.querySelectorAll(".ghost").forEach(g => g.remove())
+  const go = !calm.matches && !document.hidden && view.childElementCount && MOVES[move]
+  if (go) {                            // a lifeless copy of the old screen slides away behind the new one
+    const ghost = view.cloneNode(true), top = view.scrollTop
+    ghost.removeAttribute("id"); ghost.querySelectorAll("[id]").forEach(e => e.removeAttribute("id"))
+    ghost.classList.add("ghost"); ghost.inert = true; ghost.ariaHidden = "true"
+    phone.append(ghost); ghost.scrollTop = top
+    ghost.animate([{ transform: "none", opacity: 1 }, { transform: go[0], opacity: 0 }], { duration: 260, easing: "cubic-bezier(.4,0,.9,.6)", fill: "forwards" })
+    setTimeout(() => ghost.remove(), 270)
+  }
+  view.className = `${cls} ${move === "none" ? "" : "enter"}`
   // Safari colours the area around its bars from the page, so the page follows the screen.
   const back = { shield: "#5b3519", lose: "#a62c1b" }[cls] || "#ead8b7"
   document.documentElement.style.setProperty("--back", back)
   document.querySelector("meta[name=theme-color]")?.setAttribute("content", back)
+  phone.dataset.tone = cls
   view.innerHTML = html
   view.scrollTop = 0
+  if (go) view.animate([{ transform: go[1], opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" })
   return turn
 }
 const every = (ms, f) => { const t = setInterval(f, ms), stop = () => clearInterval(t); cleanups.push(stop); f(); return stop }
@@ -154,20 +180,20 @@ const steps = [
   { title: "What opens the door?", body: gamePicker, next: "Next" },
   { title: "Two ways out, for bad days", body: passIntro, next: "Start blocking" },
 ]
-function setup() {
+function setup(move) {
   const step = steps[S.step] || steps[0]
   show(`<div class="steps" aria-label="Step ${S.step + 1} of 4">${steps.map((_, i) => `<i class="${i <= S.step ? "on" : ""}"></i>`).join("")}</div>
     <h1>${step.title}</h1><div class="gap" id="form">${step.body()}</div>
     <div class="push stack" style="padding-top:18px"><button class="go" id="next">${step.next}</button>
-    ${S.step ? `<button class="plain" id="back">Back</button>` : ""}</div>`)
-  wirePickers(setup)
+    ${S.step ? `<button class="plain" id="back">Back</button>` : ""}</div>`, "setup", move)
+  wirePickers(() => setup("none"))
   const next = $("#next")
   next.disabled = step.ok ? !step.ok() : false
   on("#next", () => {
     if (S.step === steps.length - 1) { S.ready = true; S.step = 0; save(); invited ? arrive() : linked ? connect() : home() }
     else { S.step++; save(); setup() }
   })
-  on("#back", () => { S.step--; save(); setup() })
+  on("#back", () => { S.step--; save(); setup("back") })
 }
 function appPicker() {
   if (native) {
@@ -234,7 +260,8 @@ function connect() {
 }
 
 // ---- home -----------------------------------------------------------------------------
-function home() {
+function home(move) {
+  if (!MOVES[move] && move !== "none") move = "back"
   const mercyIn = mercyReadyIn()
   const link = `<button class="gap ${S.wired ? "" : "go"}" id="connect">${S.wired ? "iPhone setup steps" : "Connect your iPhone<small>so your real apps lead here</small>"}</button>`
   show(`<div class="bar"><h2>Opening Move</h2><button id="settings">Settings</button></div>
@@ -246,7 +273,7 @@ function home() {
       <div class="pass"><b class="big">${S.tickets}</b>${S.tickets === 1 ? "ticket" : "tickets"} of ${MAX_TICKETS}</div></div>
     <p class="tally gap"><span><b>${S.walked}</b> walked away</span><span><b>${S.played}</b> games won</span><span><b>${S.broken}</b> duels ignored</span></p>
     ${linked && S.wired ? link : ""}
-    ${native || linked ? "" : `<p class="fine soft gap push">This is a preview. It plays the whole routine, but it does not block the real apps on your phone yet.</p>`}`)
+    ${native || linked ? "" : `<p class="fine soft gap push">This is a preview. It plays the whole routine, but it does not block the real apps on your phone yet.</p>`}`, "", move)
   let last
   every(1000, () => {
     if (native) {
@@ -267,36 +294,36 @@ function home() {
   on("#connect", connect)
 }
 
-function settings() {
+function settings(move) {
   show(`<div class="bar"><h2>Settings</h2><button id="done">Done</button></div>
     <fieldset><legend>Blocked apps</legend>${appPicker()}</fieldset>
     <fieldset><legend>Your Elo range</legend>${rangePicker()}</fieldset>
     <fieldset><legend>Your game</legend>${gamePicker()}</fieldset>
     <fieldset><legend>Start over</legend><div id="wipe"><button id="reset">Reset setup, tickets and history</button></div></fieldset>
     ${window.host ? `<div class="gap">${window.host.invite("Invite someone to play")}</div>` : ""}
-    <p class="fine soft gap">Puzzles: Lichess open database (CC0). Rules: chess.js (BSD). Board: cm-chessboard (MIT). Bot: js-chess-engine (MIT). Live duels: MQTT.js (MIT). Pieces: Cburnett and Rfc1394, adapted by shaack, CC BY-SA 3.0.</p>`)
-  wirePickers(settings)
+    <p class="fine soft gap">Puzzles: Lichess open database (CC0). Rules: chess.js (BSD). Board: cm-chessboard (MIT). Bot: js-chess-engine (MIT). Live duels: MQTT.js (MIT). Pieces: Cburnett and Rfc1394, adapted by shaack, CC BY-SA 3.0.</p>`, "", move === "none" ? move : "fwd")
+  wirePickers(() => settings("none"))
   on("#done", home)
   on("#reset", () => {
     $("#wipe").innerHTML = `<div class="row"><button class="go" id="yes">Yes, reset</button><button id="no">Keep it</button></div>`
-    on("#yes", () => { S = fresh(); save(); setup() }); on("#no", settings)
+    on("#yes", () => { S = fresh(); save(); setup() }); on("#no", () => settings("none"))
   })
 }
 
 // ---- the door ---------------------------------------------------------------------------
 function shield(app) {
   const mercy = mercyReadyIn() <= 0
-  show(`<div class="gate" aria-hidden="true">${piece("wr")}</div>
-    <h1>${esc(app.name)} is closed</h1><p class="soft" style="margin-top:8px">${S.game === "ask" ? "Pick a game to open it." : `${GAMES[S.game].about}.`} A win opens ${linked ? "your apps" : "it"} for ${S.minutes} minutes.</p>
+  show(`<div class="gate" aria-hidden="true">${piece("wr", `class="guard"`)}${tile(app, "closing")}</div>
+    <h1>${esc(app.name)} is closed</h1><p class="soft" style="margin-top:8px">${S.game === "ask" ? "Pick a game to open it." : `${GAMES[S.game].about}.`} A win opens it for ${S.minutes} minutes.</p>
     <div class="stack gap">${S.game === "ask"
       ? Object.entries(GAMES).map(([k, g]) => `<button class="go" data-game="${k}">${g.name}</button>`).join("")
       : `<button class="go" data-game="${S.game}">Play ${GAMES[S.game].name.toLowerCase()}</button>`}
       <div class="row"><button id="ticket" ${S.tickets ? "" : "disabled"}>Use a ticket<small>${S.tickets} left</small></button>
       <button id="mercy" class="hold" ${mercy ? "" : "disabled"}><i></i><span>${mercy ? "Hold for mercy" : "Mercy used"}<small>${mercy ? "all apps, 1 hour" : `back in ${Math.ceil(mercyReadyIn() / 864e5)} days`}</small></span></button></div>
-      <button class="plain" id="leave">Never mind, stay out</button></div>`, "shield")
+      <button class="plain" id="leave">Never mind, stay out</button></div>`, "shield", "up")
   on("[data-game]", el => start(el.dataset.game, app))
   on("#ticket", async () => { if (await grant(app)) { S.tickets--; save(); opened(app, "ticket") } })
-  on("#leave", stayOut)
+  on("#leave", () => stayOut(app))
   const hold = $("#mercy"); let timer
   const release = () => { clearTimeout(timer); hold.classList.remove("on") }
   const press = e => {
@@ -319,7 +346,14 @@ function muteRelease() {
   setTimeout(done, 5000)
 }
 const start = (game, app) => ({ puzzles: playPuzzles, accuracy: playAccuracy, bullet: bulletLobby })[game](app)
-function stayOut() { S.walked++; save(); native?.ask("forget").catch(() => {}); home() }
+function stayOut(app) { S.walked++; save(); native?.ask("forget").catch(() => {}); bye(app) }
+// The good ending: they decided against it.
+function bye(app) {
+  show(`<div class="gate" aria-hidden="true">${piece("wk", `class="drop"`)}${tile(app, "closing")}</div><h1>Good move</h1>
+    <p class="gap">${esc(app.id === DOOR.id ? "Your app" : app.name)} stays closed. You have walked away ${S.walked === 1 ? "once" : `${S.walked} times`} so far.</p>
+    <div class="stack gap"><button class="go" id="home">Done</button></div>`, "win", "down")
+  on("#home", home)
+}
 // Ask the iPhone app to do it. In the browser preview there is nothing to ask, so it always works.
 async function tell(what, minutes) {
   if (!native) return true
@@ -335,32 +369,41 @@ async function grant(app) {
   const until = Date.now() + S.minutes * 6e4
   // The iPhone keeps a single pass, so with the free link one win opens every blocked app.
   for (const id of linked ? [app.id, DOOR.id, ...S.picked] : [app.id]) S.open[id] = until
-  save()
+  S.handed = false; save()
   return true
 }
 
+// The door opened. Two choices: carry on to the app they came for, or leave it closed after all.
 function opened(app, how, line = "") {
-  if (linked) return pass(app, how, line)
-  const title = { mercy: "Everything is open", still: `${app.name} is still open` }[how] || `${app.name} is open`
-  show(`<div class="gate" aria-hidden="true">${piece("wq")}</div><h1>${esc(title)}</h1>
-    <p class="big gap" style="font-size:52px" id="left"></p>${line ? `<p>${line}</p>` : ""}
-    <div class="stack gap">${app.url ? `<a class="link go" href="${esc(app.url)}" target="_blank" rel="noopener">Open ${esc(app.name)}</a>` : ""}
-    <button id="home">Back to Opening Move</button><button class="plain" id="shut">Close it early</button></div>`, "win")
-  every(500, () => { const left = openLeft(app.id); if (left <= 0) return shield(app); $("#left").textContent = mmss(left) + " left" })
+  if (linked && app.id === DOOR.id) return which(a => opened(a, how, line))
+  const key = linked ? DOOR.id : app.id, until = Date.now() + openLeft(key), name = esc(inline(app))
+  const title = { mercy: "Everything is open", still: `${esc(app.name)} is still open` }[how] || `Still want ${name}?`
+  // With the free link, this one tap hands the pass to the iPhone and opens the app.
+  const go = linked ? `<a class="link go" id="on" href="${esc(passLink(until, app.url))}">Continue to ${name}</a>`
+    : app.url ? `<a class="link go" id="on" href="${esc(app.url)}" target="_blank" rel="noopener">Continue to ${name}</a>` : `<button class="go" id="home">Done</button>`
+  const shut = `Close ${name}`
+  show(`<div class="gate" aria-hidden="true">${piece("wq", `class="drop"`)}${tile(app, "opening")}${how === "still" ? "" : CONFETTI}</div><h1>${title}</h1>
+    ${line ? `<p class="gap">${line}</p>` : ""}<p class="big gap" id="left"></p>
+    <div class="stack gap">${go}
+    ${linked && S.handed ? `<a class="link" id="shut" href="${passLink(Date.UTC(2020, 0, 2))}">${shut}</a>` : `<button id="shut">${shut}</button>`}</div>
+    ${linked && !app.url ? `<p class="fine soft gap">Then open ${name} again.</p>` : ""}`, "win", "up")
+  every(500, () => { const left = openLeft(key); if (left <= 0) return shield(app); $("#left").textContent = mmss(left) + " left" })
+  on("#on", () => { S.handed = true; save() })
   on("#home", home)
-  on("#shut", () => { S.open[app.id] = 0; if (how === "mercy" || S.mercyUntil > Date.now()) S.mercyUntil = 0; if (native) { S.open = {}; native.ask("close").catch(() => {}) } S.walked++; save(); home() })
+  on("#shut", () => {
+    if (native) native.ask("close").catch(() => {})
+    if (native || linked) S.open = {}; else S.open[app.id] = 0
+    S.mercyUntil = 0; S.handed = false; S.walked++; save(); bye(app)
+  })
 }
-// With the free link, one tap here hands the pass to the iPhone and opens the app.
-function pass(app, how, line) {
-  const until = Date.now() + openLeft(app.id), known = blocked().find(a => a.id === app.id)
-  const list = known ? [known, ...blocked().filter(a => a !== known)] : blocked()
-  show(`<div class="gate" aria-hidden="true">${piece("wq")}</div><h1>${how === "still" ? "Still open" : "You're in"}</h1>
-    <p class="big gap" style="font-size:52px" id="left"></p><p>${line} Pick where to go. ${blocked().length > 1 ? "The others are open too." : ""}</p>
-    <div class="stack gap">${list.map((a, i) => `<a class="link ${i ? "" : "go"}" href="${esc(passLink(until, a.url))}">${a.url ? "Open" : "Unlock"} ${esc(a.name)}</a>`).join("")}
-    <button class="plain" id="home">Back to Opening Move</button><a class="link plain" id="shut" href="${passLink(Date.UTC(2020, 0, 2))}">Close them early</a></div>`, "win")
-  every(500, () => { const left = openLeft(app.id); if (left <= 0) return shield(app); $("#left").textContent = mmss(left) + " left" })
-  on("#home", home)
-  on("#shut", () => { S.open = {}; S.mercyUntil = 0; S.walked++; save(); home() })
+// Only when Shortcuts didn't say which app it was: steps made before the page asked for a name, or an iPhone older than iOS 18.2.
+function which(then) {
+  const list = blocked()
+  if (list.length < 2) return then(list[0] || { ...DOOR, id: "n-app" })
+  show(`<h1>Which app were you opening?</h1><div class="apps gap" id="grid">${list.map(a => icon(a)).join("")}</div>
+    <button class="gap" id="connect">Stop asking me this<small>one more step in Shortcuts</small></button>`, "", "up")
+  on("#grid .app", el => then(apps().find(a => a.id === el.dataset.app)))
+  on("#connect", connect)
 }
 async function win(app, clean, line) {
   if (!await grant(app)) return
@@ -370,11 +413,11 @@ async function win(app, clean, line) {
   opened(app, "won", line + (earned ? " You earned a ticket." : ""))
 }
 function lost(app, game, title, line, extra = "") {
-  show(`<div class="gate" aria-hidden="true">${piece("bk", `style="transform:rotate(78deg) translateX(14%)"`)}</div>
+  show(`<div class="gate" aria-hidden="true">${piece("bk", `class="topple"`)}</div>
     <h1>${esc(title)}</h1><p style="margin-top:8px">${line}</p>
-    <div class="stack gap"><button id="again">Try again</button><button id="leave">Stay out of ${esc(inline(app))}</button>${extra}</div>`, "lose")
+    <div class="stack gap"><button id="again">Try again</button><button id="leave">Stay out of ${esc(inline(app))}</button>${extra}</div>`, "lose", "up")
   on("#again", () => start(game, app))
-  on("#leave", stayOut)
+  on("#leave", () => stayOut(app))
 }
 
 // ---- three puzzles, three lives each --------------------------------------------------------
@@ -596,6 +639,7 @@ const grain = (id, base, line) => `<pattern id="${id}" width="173" height="61" p
   <path d="M0 40c35 4 65-5 110 0s40 2 63 0" stroke-width=".9" opacity=".55"/><path d="M0 52c45-4 70 5 100 1s50-5 73-1" stroke-width="1.5" opacity=".4"/></g></pattern>`
 const WOOD = `<svg width="0" height="0"><defs>${grain("maple", "#ecd3a8", "#cfa870")}${grain("walnut", "#a8713f", "#7f4f27")}</defs></svg>`
 
+const known = text => { try { return decodeURIComponent(text).trim() } catch { return text.trim() } }
 let arrive, invited = false              // invited: came through a duel link
 // ---- go ----------------------------------------------------------------------------------------------
 try {
@@ -606,19 +650,20 @@ try {
   box.id = "cm-chessboard-sprite"; box.style.cssText = "position:absolute;width:0;height:0;overflow:hidden"; box.ariaHidden = "true"
   box.innerHTML = sprite.slice(sprite.indexOf("<svg")).replaceAll("#FFFFFF", "#fff6e3").replaceAll("#000000", "#26150c").replace('<g id="bk"', '<g id="bk" style="fill:#26150c"') + WOOD; document.body.append(box)
   if (native) await native.ask("status").catch(() => {})
-  // The automation opens this page at #door when someone taps a blocked app.
+  // The automation opens this page at #door=YouTube when someone taps a blocked app.
   arrive = () => {
-    const at = location.hash
+    const at = location.hash, door = at.match(/^#door(?:=(.*))?$/)
     if (at) history.replaceState(null, "", location.pathname)   // clear it, so the next knock counts as a change
     if (linked && at === "#duel") invited = true
     if (!S.ready) return setup()
-    if (!linked || !(at === "#door" || invited)) return home()
-    if (at === "#door" && !S.wired) { S.wired = true; save() }
+    if (!linked || !(door || invited)) return home()
+    if (door && !S.wired) { S.wired = true; save() }
     if (invited) { invited = false; return bulletLobby(DOOR) }
-    openLeft(DOOR.id) > 0 ? opened(DOOR, "still") : shield(DOOR)
+    const name = door[1] && known(door[1]), go = a => openLeft(DOOR.id) > 0 ? opened(a, "still") : shield(a)
+    name ? go(named(name)) : which(go)
   }
   arrive()
-  addEventListener("hashchange", () => { if (/^#(door|duel)$/.test(location.hash) && !view.classList.contains("play")) arrive() })
+  addEventListener("hashchange", () => { if (/^#(door(=.*)?|duel)$/.test(location.hash) && !view.classList.contains("play")) arrive() })
   // The iPhone app says when it comes to the front. If someone just tapped "Play to open", go to the door.
   if (native) {
     window.gateChanged = status => {

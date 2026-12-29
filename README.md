@@ -15,7 +15,7 @@ The names "Opening Move" and "Sharpshooter" are working names.
 1. Put this repository on GitHub Pages: make it public, then Settings, Pages, Deploy from a branch, `main`, `/ (root)`.
 2. Open the page in Safari on the iPhone, finish the setup, and follow "Connect your iPhone". It uses Apple's Shortcuts app, so there is no developer account and nothing to install.
 
-How it works: a Shortcuts automation runs when a blocked app opens. If the pass saved on the phone has run out, it opens this page. Winning saves a new pass and opens the app.
+How it works: a Shortcuts automation runs when a blocked app opens. If the pass saved on the phone has run out, it opens this page and tells it which app you tapped (iOS 18.2 or later; before that the page asks). After a win you choose: continue to that app, or close it. Continuing saves a new pass and opens the app.
 
 What this route cannot do:
 

@@ -1,11 +1,11 @@
 // The free link to the iPhone, through Apple's Shortcuts app. Nothing to pay and nothing to install.
-// An automation runs whenever a blocked app opens. If the pass in a small text file has run out, it opens this page at #door.
+// An automation runs whenever a blocked app opens. If the pass in a small text file has run out, it opens this page at #door= plus the app's name.
 // Winning here runs the "Chess pass" shortcut, which saves a new pass and opens the app again.
 import { native } from "./native.js"
 
 export const linked = !native && !window.host
 export const PASS = "Chess pass", FILE = "opening-move.txt", STAMP = "yyyyMMddHHmm"
-export const doorUrl = () => location.origin + location.pathname + "#door"
+export const doorUrl = () => location.origin + location.pathname + "#door="
 
 const two = n => String(n).padStart(2, "0")
 const stamp = t => { const d = new Date(t); return d.getFullYear() + [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(two).join("") }
@@ -32,8 +32,10 @@ export const guide = () => `<p>This takes about 10 minutes, once. It uses the Sh
     `Add <b>Format Date</b> for <b>Current Date</b>. Set the date format to <b>Custom</b> and paste ${copy(STAMP)}`,
     `Add <b>Get Numbers from Input</b> again. It should use <b>Formatted Date</b>.`,
     `Add <b>If</b>. Set it to: the last <b>Numbers</b>, <b>is greater than</b>, the first <b>Numbers</b> (pick it with Select Variable).`,
-    `Add <b>Open URLs</b> and drag it between If and Otherwise. Paste ${copy(doorUrl())}`,
+    `Add <b>Get Current App</b> and drag it between If and Otherwise. This is how the page knows which app you tapped. It needs iOS 18.2 or later. If you don't have it, skip it and the page will ask.`,
+    `Add <b>Open URLs</b> right below it, still above Otherwise. Paste ${copy(doorUrl())} Then, straight after the = sign, insert the variable <b>Current App</b>. Tap it and pick <b>Name</b>.`,
   ])}
+  <p class="fine gap">Did this before? Only the last two steps above are new.</p>
   <h2 class="gap">3. Try it</h2>
   <p>This saves a pass that has already run out, then opens Instagram. If everything is right, you land back at the door here.</p>
   <a class="link go gap" href="${passLink(Date.UTC(2020, 0, 2), "https://www.instagram.com/")}">Run the test</a>
