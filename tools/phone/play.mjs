@@ -58,6 +58,7 @@ async function open(driver, caps, name) {
   }
   // Nothing may stick out sideways or be too small to tap, and the main thing on each screen must be on it.
   b.fits = async n => {
+    await until("document.getElementById('view').getAnimations({ subtree: true }).every(a => a.playState !== 'running')", 5000)
     const r = await js(`const v=document.getElementById("view"),W=innerWidth;return {w:innerWidth,h:innerHeight,wide:v.scrollWidth-v.clientWidth,page:document.documentElement.scrollHeight-innerHeight,more:v.scrollHeight-v.clientHeight,
       small:[...v.querySelectorAll("button,a")].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().height<44).map(e=>e.textContent.trim().slice(0,20)),
       cut:[...v.querySelectorAll("button,a,h1,h2,.clock,.field")].filter(e=>{const q=e.getBoundingClientRect();return q.width&&(q.left<-1||q.right>W+1)}).map(e=>e.className+e.textContent.trim().slice(0,20))}`)
@@ -118,7 +119,12 @@ const tests = {
     await b.go(); await setUp(b); await b.go("#door=YouTube"); await b.until("document.querySelector('#mercy')"); await wait(800)   // let the screen settle
     const [x, y] = await b.js("const r=document.querySelector('#mercy').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]")
     const hold = ms => b.touch(b.to(x, y), { type: "pointerDown", button: 0 }, { type: "pause", duration: ms }, { type: "pointerUp", button: 0 })
-    await hold(300); await wait(300); check(!(await b.state()).mercyUntil, "a short tap does not use the mercy pass")
+    // The simulator can stall with the finger down, so go by how long the page itself felt each press.
+    await b.js("window.held=[];let t;addEventListener('pointerdown',()=>t=performance.now(),true);['pointerup','pointercancel'].forEach(n=>addEventListener(n,()=>held.push(Math.round(performance.now()-t)),true))")
+    for (let i = 0; i < 3 && !(await b.state()).mercyUntil; i++) { await hold(300); await wait(300) }
+    const held = await b.js("return held"), used = !!(await b.state()).mercyUntil
+    check(used === held.some(ms => ms >= 1500), `a short tap does not use the mercy pass; presses lasted ${held.join(", ")} ms, used: ${used}`)
+    if (used) return
     await hold(1900); await b.until("document.querySelector('#left')"); check(/^(60:00|59:5\d)/.test(await b.text("#left")), "holding uses mercy: " + await b.text("#left")); await b.shot("mercy")
   },
   async bot(b) {
