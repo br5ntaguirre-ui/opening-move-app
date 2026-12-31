@@ -1,4 +1,4 @@
-// The link to the iPhone app (ios/App/Bridge.swift). In a browser there is no app, and every blocked app is pretend.
+// The link to the iPhone app we set aside (see README.md). In a browser there is no app, and every blocked app is pretend.
 const port = window.webkit?.messageHandlers?.gate
 export const native = port ? {
   status: { allowed: false, count: 0, knock: false },

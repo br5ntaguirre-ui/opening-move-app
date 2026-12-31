@@ -1,7 +1,4 @@
 node_modules/
 *.csv
 .DS_Store
-ios/*.xcodeproj/
-ios/**/Info.plist
-ios/build/
 tools/phone/shortcuts/*.xcodeproj/

@@ -26,7 +26,7 @@ What this route cannot do:
 
 It has not been tried on a real iPhone yet.
 
-`ios/` holds a parked iPhone app that uses Apple's Screen Time APIs for real blocking. It needs a paid Apple Developer account, so we are not using it.
+An earlier iPhone app used Apple's Screen Time APIs for real blocking. It needs a paid Apple Developer account, so we set it aside. It is in this repository's history: `git checkout 6efd0eb -- ios .github/workflows/ios.yml .github/workflows/install-build.yml`.
 
 ## Live duels
 
@@ -51,7 +51,6 @@ Then open http://localhost:8000.
 
 - `web/app.js`: screens, rules, passes and the three games. The settings most worth changing are at the top.
 - `web/link.js`: the free link to the iPhone through Shortcuts.
-- `ios/`: the parked iPhone app.
 - `web/match.js`: pairs two waiting players and carries their game.
 - `web/room.js`: the connection between players, through public servers.
 - `web/data/`: puzzles by Elo range, and positions with every legal move scored.
